@@ -1637,12 +1637,12 @@ function renderMasterCardView() {
 
   if (!selectedEngineBarcode) {
     container.innerHTML = `
-      <div class="master-engine-picker">
-        <div class="master-engine-picker-heading">
-          <div><span class="master-engine-eyebrow">ENGINE HISTORY CARD</span><h2>Select an Engine</h2><p>Choose an engine to view its inspection history card.</p></div>
-          <span class="master-engine-count">${allEngines.length} engine${allEngines.length === 1 ? '' : 's'}</span>
+      <div class="engine-queue-section master-engine-picker">
+        <div class="queue-header">
+          <h2>📋 Engines Available for Master Card (${allEngines.length} in List)</h2>
+          <p>Choose a particular engine to view its complete inspection history card.</p>
         </div>
-        <div class="master-engine-grid">
+        <div class="engine-queue-grid">
           ${allEngines.length ? allEngines.map(engine => {
             const sections = Object.values(engine.sections || {});
             const latestSection = sections
@@ -1653,13 +1653,23 @@ function renderMasterCardView() {
               ? new Date(updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
               : 'Time unavailable';
             const engineSpec = `${engine.spec || 'H6 BSVI - 4V Engines'}${engine.hp_rating ? ` (${engine.hp_rating})` : ''}`;
-            return `<article class="master-engine-card">
-              <div class="master-engine-card-top"><strong class="master-engine-barcode">▥ ${escapeHtml(engine.barcode)}</strong><span class="master-engine-time">⏱ ${escapeHtml(updatedTime)}</span></div>
-              <strong class="master-engine-spec">${escapeHtml(engineSpec)}</strong>
-              <span class="master-engine-prior">Prior Inspector: <strong>${escapeHtml(latestSection ? latestSection.operator_name || latestSection.operator_token : 'Not inspected yet')}</strong></span>
-              <span class="master-engine-progress">${sections.length} of ${TOTAL_STATIONS_COUNT} stations recorded</span>
-              <button type="button" class="master-engine-select" onclick="loadMasterCardForBarcode('${escapeAttr(engine.barcode)}')">Select Engine &amp; Inspect →</button>
-            </article>`;
+            return `<div class="queue-engine-card master-engine-card" onclick="loadMasterCardForBarcode('${escapeAttr(engine.barcode)}')">
+              <div class="queue-card-top">
+                <span class="queue-barcode-tag">║▌ ${escapeHtml(engine.barcode)}</span>
+                <span class="queue-time-tag">⏰ ${escapeHtml(updatedTime)}</span>
+              </div>
+              <div class="queue-card-body">
+                <strong class="queue-model">${escapeHtml(engineSpec)}</strong>
+                <div class="queue-prev-op">
+                  <span>Prior Inspector:</span>
+                  <strong>${escapeHtml(latestSection ? latestSection.operator_name || latestSection.operator_token : 'Not inspected yet')}</strong>
+                </div>
+                <span class="master-engine-progress">${sections.length} of ${TOTAL_STATIONS_COUNT} stations recorded</span>
+              </div>
+              <div class="queue-card-action">
+                <button type="button" class="btn-start-inspection">Select Engine &amp; View Card →</button>
+              </div>
+            </div>`;
           }).join('') : '<div class="master-engine-empty">No engines have been registered yet. Register an engine from the operator station to view its Master Card here.</div>'}
         </div>
       </div>
