@@ -19,6 +19,8 @@ const SUPERVISOR_USER = 'supervisor';
 const DEFAULT_PIN = '1234';
 const WORKFORCE_KEY = 'al_workforce_db_v2';
 const ASSIGNMENTS_KEY = 'al_daily_assignments_v2';
+const BREAK_REQUESTS_KEY = 'al_break_requests_v2';
+const BREAK_DURATIONS = [15, 30, 60, 120];
 
 function getWorkforce() {
   try {
@@ -118,6 +120,15 @@ function getOpenBreakRequest(username) {
   return getBreakRequests().find(request =>
     request.username === String(username || '').toLowerCase() &&
     (request.status === 'pending' || request.status === 'approved')
+  ) || null;
+}
+
+function getActiveBreakRequest(username) {
+  return getBreakRequests().find(request =>
+    request.username === String(username || '').toLowerCase() &&
+    request.status === 'approved' &&
+    Number.isFinite(Date.parse(request.endsAt)) &&
+    Date.parse(request.endsAt) > Date.now()
   ) || null;
 }
 
@@ -403,6 +414,8 @@ function handleLogin(e) {
   if (dayMatch || afternoonMatch || nightMatch) operatorIndex = parseInt((dayMatch || afternoonMatch || nightMatch)[1], 10);
   const fallbackStation = STATIONS_LIST[operatorIndex - 1] || STATIONS_LIST[0];
   const effectiveStation = getEffectiveStationForUser(username, profile.stationId || fallbackStation.id);
+  const effectiveIndex = STATIONS_LIST.findIndex(station => station.id === effectiveStation.id);
+  if (effectiveIndex >= 0) operatorIndex = effectiveIndex + 1;
   const shiftText = profile.shift === 'Afternoon' ? 'Afternoon shift' : profile.shift === 'Night' ? 'Night shift' : 'Day shift';
 
   currentAuth = {
@@ -450,6 +463,8 @@ function checkAuthSession() {
         const fallback = currentAuth.stationId || (STATIONS_LIST[(currentAuth.operatorIndex || 1) - 1] || STATIONS_LIST[0]).id;
         currentAuth.stationObj = getEffectiveStationForUser(currentAuth.username, fallback);
         currentAuth.stationId = currentAuth.stationObj.id;
+        const effectiveIndex = STATIONS_LIST.findIndex(station => station.id === currentAuth.stationId);
+        if (effectiveIndex >= 0) currentAuth.operatorIndex = effectiveIndex + 1;
         if (profile) currentAuth.displayName = `${profile.name || 'Operator'} • ${profile.shift || currentAuth.shift}${profile.temporary ? ' • Temporary' : ''}`;
         updateTopbarDisplay();
         switchView('station');
