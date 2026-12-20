@@ -136,7 +136,7 @@
         </div>
         <div class="sidebar-card-brand">
           <div class="sidebar-card-text">
-            <strong id="sidebar-user-tag">Operator</strong>
+            <strong id="sidebar-user-tag">Operator 1 Day shift</strong>
             <span>HOSUR - PLANT 1</span>
           </div>
         </div>
@@ -150,44 +150,16 @@
         <div class="topbar-left">
           <div class="topbar-operator-chip">
             <span class="op-icon">👤</span>
-            <span id="topbar-op-display" class="font-bold">Operator</span>
+            <span id="topbar-op-display" class="font-bold">Operator 1 Day shift</span>
           </div>
         </div>
 
         <div class="topbar-right">
-          <span id="break-request-status" class="break-request-status" hidden></span>
-          <button type="button" id="break-request-button" class="btn-break-request" onclick="openBreakRequestDialog()" hidden>
-            ☕ Request Break
-          </button>
           <button type="button" class="btn-logout" onclick="handleLogout()">
             🚪 Sign Out
           </button>
         </div>
       </header>
-
-      <dialog id="break-request-dialog" class="break-request-dialog">
-        <form class="break-request-form" onsubmit="submitBreakRequest(event)">
-          <div class="break-dialog-heading">
-            <div><span class="supervisor-eyebrow">OPERATOR REQUEST</span><h2>Request a Break</h2></div>
-            <button type="button" class="break-dialog-close" aria-label="Close" onclick="document.getElementById('break-request-dialog').close()">×</button>
-          </div>
-          <p>Your request will be sent to the supervisor. The break starts after a replacement operator is assigned.</p>
-          <label for="break-duration">Break duration</label>
-          <select id="break-duration" class="supervisor-input" required>
-            <option value="5">5 minutes</option>
-            <option value="10">10 minutes</option>
-            <option value="15">15 minutes</option>
-            <option value="20">20 minutes</option>
-            <option value="30">30 minutes</option>
-            <option value="60">1 hour</option>
-            <option value="120">2 hours</option>
-          </select>
-          <div class="break-dialog-actions">
-            <button type="button" class="supervisor-action-btn ghost" onclick="document.getElementById('break-request-dialog').close()">Cancel</button>
-            <button type="submit" class="supervisor-action-btn primary">Send Request</button>
-          </div>
-        </form>
-      </dialog>
 
       <!-- VIEWS CONTAINER -->
       <div class="app-views-container">
@@ -289,34 +261,34 @@
                 <table class="serial-numbers-table">
                   <tbody>
                     <tr>
-                      <td><strong>1. Cylinder Block Sl.No.</strong></td><td><input type="text"></td>
-                      <td><strong>7. FIP Sl.No. &amp; Type</strong></td><td><input type="text"></td>
+                      <td><strong>1. Cylinder Block Sl.No.</strong></td><td><input type="text" id="comp-1"></td>
+                      <td><strong>7. FIP Sl.No. &amp; Type</strong></td><td><input type="text" id="comp-7"></td>
                     </tr>
                     <tr>
                       <td><strong>2. Block Model</strong></td><td>PCN model only</td>
-                      <td><strong>8. Air compressor Sl.No.</strong></td><td><input type="text"></td>
+                      <td><strong>8. Air compressor Sl.No.</strong></td><td><input type="text" id="comp-8"></td>
                     </tr>
                     <tr>
                       <td><strong>3. Liner color on Block</strong></td>
-                      <td><span class="checkbox-option"><input type="checkbox"> Yellow</span> <span class="checkbox-option"><input type="checkbox"> Blue</span></td>
+                      <td><span class="checkbox-option"><input type="checkbox" id="comp-3-y"> Yellow</span> <span class="checkbox-option"><input type="checkbox" id="comp-3-b"> Blue</span></td>
                       <td><strong>9. Starter motor Sl.No./ Make</strong></td>
-                      <td>LTVS / SEG <input type="text" class="inline-input"></td>
+                      <td>LTVS / SEG <input type="text" class="inline-input" id="comp-9"></td>
                     </tr>
                     <tr>
                       <td><strong>4. Crank shaft brg make</strong></td>
-                      <td>BM <input type="text" class="inline-input"></td>
+                      <td>BM <input type="text" class="inline-input" id="comp-4"></td>
                       <td><strong>10. Alternator Sl.No. / Make</strong></td>
-                      <td>LTVS / SEG <input type="text" class="inline-input"></td>
+                      <td>LTVS / SEG <input type="text" class="inline-input" id="comp-10"></td>
                     </tr>
                     <tr>
                       <td><strong>5. Thrust washer make</strong></td>
-                      <td>BM <input type="text" class="inline-input"></td>
+                      <td>BM <input type="text" class="inline-input" id="comp-5"></td>
                       <td><strong>11. Turbocharger Sl.No. / Make</strong></td>
-                      <td>TEL / CTTL <input type="text" class="inline-input"></td>
+                      <td>TEL / CTTL <input type="text" class="inline-input" id="comp-11"></td>
                     </tr>
                     <tr>
-                      <td><strong>6. Cr. shaft Sl.No.</strong></td><td><input type="text"></td>
-                      <td><strong>12. Cyl. head serial No.</strong></td><td><input type="text"></td>
+                      <td><strong>6. Cr. shaft Sl.No.</strong></td><td><input type="text" id="comp-6"></td>
+                      <td><strong>12. Cyl. head serial No.</strong></td><td><input type="text" id="comp-12"></td>
                     </tr>
                   </tbody>
                 </table>
@@ -2642,6 +2614,6 @@
     </div><!-- /.app-main-wrapper -->
   </div><!-- /.app-layout -->
 
-  <script type="module" src="/app.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>

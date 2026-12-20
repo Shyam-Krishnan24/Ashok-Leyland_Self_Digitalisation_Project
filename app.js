@@ -19,8 +19,6 @@ const SUPERVISOR_USER = 'supervisor';
 const DEFAULT_PIN = '1234';
 const WORKFORCE_KEY = 'al_workforce_db_v2';
 const ASSIGNMENTS_KEY = 'al_daily_assignments_v2';
-const BREAK_REQUESTS_KEY = 'al_break_requests_v1';
-const BREAK_DURATIONS = [5, 10, 15, 20, 30, 60, 120];
 
 function getWorkforce() {
   try {
@@ -125,6 +123,9 @@ function getOpenBreakRequest(username) {
 
 function isSupervisor() { return !!currentAuth && currentAuth.role === 'supervisor'; }
 function isInspector() { return !!currentAuth && currentAuth.role === 'inspector'; }
+function isOperatorOnBreak() {
+  return !!currentAuth && currentAuth.role === 'operator' && !!getActiveBreakRequest(currentAuth.username);
+}
 
 function getInspectionCheckpoint(afterStationNumber) {
   const n = Number(afterStationNumber);
@@ -374,6 +375,7 @@ function handleLogin(e) {
     currentEngine = null;
     currentInspectionResult = '';
     updateTopbarDisplay();
+    showToast('✅ Inspector access granted', 'success');
     switchView('station');
     return;
   }
@@ -384,6 +386,7 @@ function handleLogin(e) {
     currentAuth = { username: SUPERVISOR_USER, role: 'supervisor', displayName: 'Supervisor • Overall Access', shift: 'All Shifts', operatorIndex: null, stationId: null, stationObj: null };
     localStorage.setItem('al_auth_user', JSON.stringify(currentAuth));
     updateTopbarDisplay();
+    showToast('✅ Supervisor access granted', 'success');
     switchView('supervisor');
     return;
   }
@@ -400,15 +403,15 @@ function handleLogin(e) {
   if (dayMatch || afternoonMatch || nightMatch) operatorIndex = parseInt((dayMatch || afternoonMatch || nightMatch)[1], 10);
   const fallbackStation = STATIONS_LIST[operatorIndex - 1] || STATIONS_LIST[0];
   const effectiveStation = getEffectiveStationForUser(username, profile.stationId || fallbackStation.id);
-  operatorIndex = STATIONS_LIST.findIndex(station => station.id === effectiveStation.id) + 1;
-  const shiftText = profile.shift === 'Afternoon' ? 'Afternoon' : profile.shift === 'Night' ? 'Night' : 'Day';
+  const shiftText = profile.shift === 'Afternoon' ? 'Afternoon shift' : profile.shift === 'Night' ? 'Night shift' : 'Day shift';
 
   currentAuth = {
     username, operatorIndex, shift: shiftText, role: profile.role || 'operator', temporary: !!profile.temporary,
-    stationId: effectiveStation.id, stationObj: effectiveStation, displayName: profile.name || 'Operator'
+    stationId: effectiveStation.id, stationObj: effectiveStation, displayName: `${profile.name || 'Operator'} • ${shiftText}${profile.temporary ? ' • Temporary' : ''}`
   };
   localStorage.setItem('al_auth_user', JSON.stringify(currentAuth));
   updateTopbarDisplay();
+  showToast(`✅ Welcome, ${currentAuth.displayName}`, 'success');
   switchView('station');
 }
 
@@ -447,8 +450,7 @@ function checkAuthSession() {
         const fallback = currentAuth.stationId || (STATIONS_LIST[(currentAuth.operatorIndex || 1) - 1] || STATIONS_LIST[0]).id;
         currentAuth.stationObj = getEffectiveStationForUser(currentAuth.username, fallback);
         currentAuth.stationId = currentAuth.stationObj.id;
-        currentAuth.operatorIndex = STATIONS_LIST.findIndex(station => station.id === currentAuth.stationId) + 1;
-        if (profile) currentAuth.displayName = profile.name || 'Operator';
+        if (profile) currentAuth.displayName = `${profile.name || 'Operator'} • ${profile.shift || currentAuth.shift}${profile.temporary ? ' • Temporary' : ''}`;
         updateTopbarDisplay();
         switchView('station');
         return;
@@ -470,6 +472,7 @@ function handleLogout() {
   selectedEngineBarcode = null;
   updateTopbarDisplay();
   switchView('login');
+  showToast('Logged out successfully', 'info');
 }
 
 /**
@@ -630,6 +633,7 @@ window.handleRemarkInput = handleRemarkInput;
 window.selectEngineFromQueue = selectEngineFromQueue;
 window.clearActiveEngine = clearActiveEngine;
 window.loadMasterCardForBarcode = loadMasterCardForBarcode;
+window.changeMasterCardEngine = changeMasterCardEngine;
 window.toggleAuditCard = toggleAuditCard;
 window.setHpOption = setHpOption;
 window.setShiftOption = setShiftOption;
@@ -645,6 +649,7 @@ let currentSelectedHp = '250 HP';
 let currentSelectedShift = 'I';
 
 function setHpOption(hp) {
+  if (isOperatorOnBreak()) return;
   currentSelectedHp = hp;
   document.querySelectorAll('.hp-box-clickable').forEach(el => {
     el.classList.toggle('active', el.getAttribute('data-hp') === hp);
@@ -652,6 +657,7 @@ function setHpOption(hp) {
 }
 
 function setShiftOption(shift) {
+  if (isOperatorOnBreak()) return;
   currentSelectedShift = shift;
   document.querySelectorAll('.shift-box-clickable').forEach(el => {
     el.classList.toggle('active', el.getAttribute('data-shift') === shift);
@@ -679,6 +685,21 @@ function renderTestSectionWorkspace() {
 
   const container = document.getElementById('active-station-workspace-container');
   if (!container) return;
+  const activeBreak = getActiveBreakRequest(currentAuth.username);
+  if (currentAuth.role === 'operator' && activeBreak) {
+    const endsAt = new Date(activeBreak.endsAt);
+    container.innerHTML = `
+      <section class="operator-break-lock" role="status">
+        <span class="operator-break-lock-icon">☕</span>
+        <span class="supervisor-eyebrow">BREAK IN PROGRESS</span>
+        <h2>Station operations are paused</h2>
+        <p>Your ${escapeHtml(activeBreak.durationLabel)} break is active${Number.isNaN(endsAt.getTime()) ? '' : ` until ${escapeHtml(endsAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}`}.</p>
+        <p>End your break to resume engine inspections and select Pass or Fail.</p>
+        <button type="button" class="supervisor-action-btn primary" onclick="endOperatorBreak()">End Break &amp; Resume Work</button>
+      </section>
+    `;
+    return;
+  }
 
   const currentStationObj = getEffectiveStationForUser(currentAuth.username, currentAuth.stationId);
   currentAuth.stationId = currentStationObj.id;
@@ -1217,6 +1238,10 @@ function submitInspectionResult() {
  * Select an engine from the operator/inspector queue menu
  */
 function selectEngineFromQueue(barcode) {
+  if (isOperatorOnBreak()) {
+    showToast('End your break before selecting an engine.', 'warning');
+    return;
+  }
   const allEngines = getAllRegisteredEngines();
   const found = allEngines.find(e => e.barcode === barcode);
   if (found) {
@@ -1233,6 +1258,10 @@ function selectEngineFromQueue(barcode) {
  * Deselect active engine and return to queue menu
  */
 function clearActiveEngine() {
+  if (isOperatorOnBreak()) {
+    showToast('End your break before returning to the engine queue.', 'warning');
+    return;
+  }
   currentEngine = null;
   currentInspectionResult = '';
   renderTestSectionWorkspace();
@@ -1396,6 +1425,10 @@ function generateChecklistTableHtml(sectionId, engine) {
  * Handle Submitting the Active Station
  */
 async function submitActiveStation(sectionId) {
+  if (isOperatorOnBreak()) {
+    showToast('End your break before submitting station operations.', 'warning');
+    return;
+  }
   if (!currentAuth) {
     switchView('login');
     return;
@@ -1512,6 +1545,8 @@ async function submitActiveStation(sectionId) {
     }
   }
 
+  showToast(`Submitting Station ${sectionId} for Engine ${barcode}...`, 'info');
+
   const payload = {
     operator_token: currentAuth.username,
     operator_name: currentAuth.displayName,
@@ -1566,9 +1601,11 @@ async function submitActiveStation(sectionId) {
 
   localStorage.setItem('al_engines_db', JSON.stringify(localDB));
 
+  showToast(`✅ Engine ${barcode} successfully submitted for Station ${sectionId}!`, 'success');
+
   const completedSectionsCount = Object.keys(localDB[barcode].sections).length;
   if (completedSectionsCount === TOTAL_STATIONS_COUNT) {
-    // no success toast for completion notification
+    showToast(`🎉 All ${TOTAL_STATIONS_COUNT} Test Sections Completed for Engine ${barcode}!`, 'success');
   }
 
   // WORKFLOW HANDLING
@@ -1594,51 +1631,153 @@ function renderMasterCardView() {
   if (!container) return;
 
   const allEngines = getAllRegisteredEngines();
-  
-  let html = `
-    <div class="master-card-controls">
-      <label for="master-card-engine-select" class="master-select-label">Select Engine to View History Card:</label>
-      <select id="master-card-engine-select" class="master-select-dropdown" onchange="loadMasterCardForBarcode(this.value)">
-        <option value="">-- Choose Engine Serial / Barcode --</option>
-        ${allEngines.map(eng => {
-          const compCount = Object.keys(eng.sections || {}).length;
-          return `<option value="${eng.barcode}" ${selectedEngineBarcode === eng.barcode ? 'selected' : ''}>
-            ${eng.barcode} (${compCount}/${TOTAL_STATIONS_COUNT} Sections Completed)
-          </option>`;
-        }).join('')}
-      </select>
-      <button type="button" class="btn-print-card" onclick="window.print()">🖨️ Print Master Card</button>
-    </div>
-  `;
+  const documentWrapper = document.getElementById('master-card-document-wrapper');
+  const selectedEngine = allEngines.find(engine => engine.barcode === selectedEngineBarcode);
+  if (!selectedEngine) selectedEngineBarcode = null;
 
-  container.innerHTML = html;
-
-  if (!selectedEngineBarcode && allEngines.length > 0) {
-    selectedEngineBarcode = allEngines[0].barcode;
-    const select = document.getElementById('master-card-engine-select');
-    if (select) select.value = selectedEngineBarcode;
+  if (!selectedEngineBarcode) {
+    container.innerHTML = `
+      <div class="engine-queue-section master-engine-picker">
+        <div class="queue-header">
+          <h2>📋 Engines Available for Master Card (${allEngines.length} in List)</h2>
+          <p>Choose a particular engine to view its complete inspection history card.</p>
+        </div>
+        <div class="engine-queue-grid">
+          ${allEngines.length ? allEngines.map(engine => {
+            const sections = Object.values(engine.sections || {});
+            const latestSection = sections
+              .filter(section => section && (section.operator_name || section.operator_token))
+              .sort((a, b) => new Date(b.submitted_at || 0) - new Date(a.submitted_at || 0))[0];
+            const updatedAt = engine.updated_at || engine.created_at || engine.date;
+            const updatedTime = updatedAt && !Number.isNaN(new Date(updatedAt).getTime())
+              ? new Date(updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+              : 'Time unavailable';
+            const engineSpec = `${engine.spec || 'H6 BSVI - 4V Engines'}${engine.hp_rating ? ` (${engine.hp_rating})` : ''}`;
+            return `<div class="queue-engine-card master-engine-card" onclick="loadMasterCardForBarcode('${escapeAttr(engine.barcode)}')">
+              <div class="queue-card-top">
+                <span class="queue-barcode-tag">║▌ ${escapeHtml(engine.barcode)}</span>
+                <span class="queue-time-tag">⏰ ${escapeHtml(updatedTime)}</span>
+              </div>
+              <div class="queue-card-body">
+                <strong class="queue-model">${escapeHtml(engineSpec)}</strong>
+                <div class="queue-prev-op">
+                  <span>Prior Inspector:</span>
+                  <strong>${escapeHtml(latestSection ? latestSection.operator_name || latestSection.operator_token : 'Not inspected yet')}</strong>
+                </div>
+                <span class="master-engine-progress">${sections.length} of ${TOTAL_STATIONS_COUNT} stations recorded</span>
+              </div>
+              <div class="queue-card-action">
+                <button type="button" class="btn-start-inspection">Select Engine &amp; View Card →</button>
+              </div>
+            </div>`;
+          }).join('') : '<div class="master-engine-empty">No engines have been registered yet. Register an engine from the operator station to view its Master Card here.</div>'}
+        </div>
+      </div>
+    `;
+    if (documentWrapper) documentWrapper.hidden = true;
+    return;
   }
 
+  const sectionCount = Object.keys(selectedEngine.sections || {}).length;
+  container.innerHTML = `
+    <div class="master-card-selected">
+      <div class="master-card-selected-info">
+        <span class="master-engine-eyebrow">SELECTED ENGINE</span>
+        <strong>${escapeHtml(selectedEngine.barcode)}</strong>
+        <span>${escapeHtml(selectedEngine.spec || 'H6 BSVI - 4V Engines')}${selectedEngine.hp_rating ? ` (${escapeHtml(selectedEngine.hp_rating)})` : ''} • ${sectionCount}/${TOTAL_STATIONS_COUNT} stations recorded</span>
+      </div>
+      <div class="master-card-selected-actions">
+        <button type="button" class="supervisor-action-btn ghost" onclick="changeMasterCardEngine()">← Choose another engine</button>
+        <button type="button" class="btn-print-card" onclick="window.print()">🖨️ Print Master Card</button>
+      </div>
+    </div>
+  `;
+  if (documentWrapper) documentWrapper.hidden = false;
   syncMasterCardTables(selectedEngineBarcode);
 }
 
 function loadMasterCardForBarcode(barcode) {
-  selectedEngineBarcode = barcode;
-  syncMasterCardTables(barcode);
+  const engine = getAllRegisteredEngines().find(item => item.barcode === barcode);
+  if (!engine) {
+    showToast('The selected engine could not be found.', 'error');
+    renderMasterCardView();
+    return;
+  }
+  selectedEngineBarcode = engine.barcode;
+  renderMasterCardView();
+}
+
+function changeMasterCardEngine() {
+  selectedEngineBarcode = null;
+  renderMasterCardView();
 }
 
 function syncMasterCardTables(barcode) {
-  if (!barcode) return;
+  if (!barcode) return false;
 
   const allEngines = getAllRegisteredEngines();
   const engine = allEngines.find(e => e.barcode === barcode);
-  if (!engine) return;
+  if (!engine) return false;
+  const documentWrapper = document.getElementById('master-card-document-wrapper');
+  if (!documentWrapper) return false;
 
   const barcodeInput = document.getElementById('barcode-input');
   if (barcodeInput) barcodeInput.value = engine.barcode;
 
   const specInput = document.getElementById('engine-no-spec');
   if (specInput) specInput.value = `${engine.barcode} / ${engine.spec || 'H6 BSVI'}`;
+  const dateInput = document.getElementById('date-input');
+  if (dateInput) dateInput.value = engine.date ? new Date(engine.date).toLocaleDateString() : '';
+  const deviationInput = document.getElementById('major-deviation');
+  if (deviationInput) deviationInput.value = engine.major_deviation || '';
+  documentWrapper.querySelectorAll('.shift-box').forEach(option => {
+    option.classList.toggle('active', option.textContent.trim() === String(engine.shift || 'I'));
+  });
+  documentWrapper.querySelectorAll('.hp-box').forEach(option => {
+    option.classList.toggle('active', option.textContent.trim() === String(engine.hp_rating || '250 HP'));
+  });
+  documentWrapper.querySelectorAll('[id^="comp-"]').forEach(input => {
+    if (input.type === 'checkbox') input.checked = false;
+    else input.value = '';
+  });
+  Object.entries(engine.components || {}).forEach(([key, value]) => {
+    if (key === 'c3') {
+      const color = String(value).toLowerCase();
+      const yellow = documentWrapper.querySelector('#comp-3-y');
+      const blue = documentWrapper.querySelector('#comp-3-b');
+      if (yellow) yellow.checked = color === 'yellow';
+      if (blue) blue.checked = color === 'blue';
+      return;
+    }
+    const componentId = `comp-${key.slice(1)}`;
+    const componentInput = Array.from(documentWrapper.querySelectorAll('[id^="comp-"]'))
+      .find(input => input.id === componentId);
+    if (componentInput) componentInput.value = value || '';
+  });
+
+  documentWrapper.querySelectorAll('.sec-status-badge').forEach(badge => {
+    badge.textContent = 'Pending';
+    badge.className = 'sec-status-badge';
+  });
+  documentWrapper.querySelectorAll('tr[data-section]').forEach(row => {
+    row.classList.remove('row-passed', 'row-failed');
+    const statusInput = row.querySelector('.row-status-value');
+    if (statusInput) statusInput.value = '';
+    row.querySelector('.pass-btn')?.classList.remove('active');
+    row.querySelector('.fail-btn')?.classList.remove('active');
+    const remarkInput = row.querySelector('.remark-input');
+    if (remarkInput) {
+      remarkInput.value = '';
+      remarkInput.classList.remove('remark-compulsory', 'remark-invalid');
+    }
+    const remarkError = row.querySelector('.remark-error-msg');
+    if (remarkError) remarkError.style.display = 'none';
+  });
+  documentWrapper.querySelectorAll('input, select, textarea, .status-btn').forEach(control => {
+    control.disabled = isOperatorOnBreak();
+    if (isOperatorOnBreak()) control.title = 'End your break before changing engine inspection details.';
+    else control.removeAttribute('title');
+  });
 
   // Reflect all completed sections in master tables
   if (engine.sections) {
@@ -1655,7 +1794,10 @@ function syncMasterCardTables(barcode) {
         }
       }
 
-      const rows = document.querySelectorAll(`tr[data-section="${secId}"]`);
+      const escapedSectionId = window.CSS && typeof window.CSS.escape === 'function'
+        ? window.CSS.escape(secId)
+        : secId.replace(/["\\]/g, '\\$&');
+      const rows = documentWrapper.querySelectorAll(`tr[data-section="${escapedSectionId}"]`);
       if (rows && secData.test_cases) {
         rows.forEach((row, idx) => {
           const tc = secData.test_cases[idx];
@@ -1683,6 +1825,7 @@ function syncMasterCardTables(barcode) {
       }
     });
   }
+  return true;
 }
 
 function getAllRegisteredEngines() {
@@ -1710,8 +1853,6 @@ function renderSupervisorDashboard() {
   const workers = Object.values(workforce).filter(w => w && w.active !== false);
   const assignments = getTodayAssignments();
   const engines = getAllRegisteredEngines();
-  const breakRequests = getBreakRequests().filter(request => request.status !== 'completed' && request.status !== 'declined');
-  const pendingBreakCount = breakRequests.filter(request => request.status === 'pending').length;
   const assignedCount = workers.filter(w => assignments[w.username]).length;
   const tempCount = workers.filter(w => w.temporary).length;
 
@@ -1729,43 +1870,6 @@ function renderSupervisorDashboard() {
     </tr>`;
   }).join('');
 
-  const breakRequestCards = breakRequests.map(request => {
-    const isPending = request.status === 'pending';
-    const isElapsed = !isPending && Date.parse(request.endsAt) <= Date.now();
-    const coverWorker = request.coverUsername ? workforce[request.coverUsername] : null;
-    return `<article class="break-request-card ${isPending ? 'is-pending' : 'is-approved'}">
-      <div class="break-request-card-heading">
-        <div><strong>${escapeHtml(request.operatorName || request.username)}</strong><span class="worker-id">${escapeHtml(request.username)} • ${escapeHtml(request.shift || 'Shift not set')}</span></div>
-        <span class="break-state ${isPending ? 'pending' : 'approved'}">${isPending ? 'Pending' : isElapsed ? 'Break time elapsed' : 'On break'}</span>
-      </div>
-      <p>Requested ${escapeHtml(request.durationLabel)} at ${new Date(request.requestedAt).toLocaleString()} • Cover station: <strong>${escapeHtml(request.stationId)} — ${escapeHtml(request.stationName)}</strong></p>
-      ${isPending ? `<div class="break-cover-controls">
-        <label for="break-cover-${escapeAttr(request.id)}">Assign an active operator</label>
-        <div class="break-cover-row">
-          <select id="break-cover-${escapeAttr(request.id)}" class="supervisor-input">
-            <option value="">Choose a replacement</option>
-            ${workers.filter(worker => worker.username !== request.username).map(worker => `<option value="${escapeAttr(worker.username)}">${escapeHtml(worker.name || worker.username)} (${escapeHtml(worker.username)})${worker.temporary ? ' • Temporary' : ''}</option>`).join('')}
-          </select>
-          <button class="supervisor-action-btn primary" onclick="assignBreakCover('${escapeAttr(request.id)}')">Assign &amp; Approve</button>
-          <button class="supervisor-action-btn danger" onclick="declineBreakRequest('${escapeAttr(request.id)}')">Decline</button>
-        </div>
-        <details class="break-temp-cover">
-          <summary>Create a temporary person and assign as cover</summary>
-          <div class="break-temp-cover-fields">
-            <input id="break-temp-name-${escapeAttr(request.id)}" class="supervisor-input" placeholder="Full name" aria-label="Temporary cover full name">
-            <input id="break-temp-id-${escapeAttr(request.id)}" class="supervisor-input" placeholder="Login ID, e.g. temp-001" aria-label="Temporary cover login ID">
-            <input id="break-temp-pin-${escapeAttr(request.id)}" class="supervisor-input" placeholder="PIN (default 1234)" aria-label="Temporary cover PIN">
-            <button class="supervisor-action-btn secondary" onclick="createAndAssignTemporaryCover('${escapeAttr(request.id)}')">Create &amp; Assign</button>
-          </div>
-        </details>
-      </div>` : `<div class="break-approved-info">
-        <span>Assigned cover: <strong>${escapeHtml(coverWorker ? `${coverWorker.name} (${coverWorker.username})` : request.coverUsername || 'Unavailable')}</strong></span>
-        <span>Break ends: <strong>${new Date(request.endsAt).toLocaleString()}</strong></span>
-        <button class="supervisor-action-btn ghost" onclick="completeBreakRequest('${escapeAttr(request.id)}')">End Break &amp; Restore Assignment</button>
-      </div>`}
-    </article>`;
-  }).join('');
-
   container.innerHTML = `
     <div class="supervisor-header">
       <div><span class="supervisor-eyebrow">WORKFORCE CONTROL CENTER</span><h1>Supervisor Dashboard</h1><p>Overall access • Daily workforce planning • Temporary personnel • Station flexibility</p></div>
@@ -1775,13 +1879,8 @@ function renderSupervisorDashboard() {
       <div class="supervisor-kpi"><span>Active Workers</span><strong>${workers.length}</strong><small>Currently active</small></div>
       <div class="supervisor-kpi"><span>Assigned Today</span><strong>${assignedCount} / ${workers.length}</strong><small>Workers assigned</small></div>
       <div class="supervisor-kpi"><span>Temporary Persons</span><strong>${tempCount}</strong><small>Active temporary</small></div>
-      <div class="supervisor-kpi"><span>Pending Break Requests</span><strong>${pendingBreakCount}</strong><small>Awaiting cover assignment</small></div>
       <div class="supervisor-kpi"><span>Engine Records</span><strong>${engines.length}</strong><small>Recorded engines</small></div>
     </div>
-    <section class="supervisor-panel break-requests-panel">
-      <div class="panel-heading"><div><h2>Operator Break Requests</h2><p>Assign a replacement operator or create a temporary person. The requested break starts when a cover is assigned.</p></div></div>
-      <div class="break-request-list">${breakRequestCards || '<div class="empty-state">No pending or active break requests.</div>'}</div>
-    </section>
     <div class="supervisor-grid">
       <section class="supervisor-panel daily-assignment-panel">
         <div class="panel-heading"><div><h2>Daily Worker Assignment</h2><p>Assign every worker to any station for today. Reassignment is immediate and does not change the original station sequence.</p></div><button class="supervisor-action-btn secondary" onclick="switchView('fullcard')">Open Master Cards</button></div>
@@ -1838,18 +1937,9 @@ function addTemporaryWorker(e) {
   const pin = document.getElementById('temp-pin')?.value.trim() || DEFAULT_PIN;
   const shift = document.getElementById('temp-shift')?.value || 'Day';
   if (!name || !username) return showToast('Enter the temporary person name and login ID.', 'warning');
-  if (!createTemporaryWorkerProfile(name, username, pin, shift)) return;
-  showToast(`✅ Temporary person ${name} added`, 'success');
-  renderSupervisorDashboard();
-}
-
-function createTemporaryWorkerProfile(name, username, pin, shift) {
-  if (username === SUPERVISOR_USER || getWorkerProfile(username)) {
-    showToast('That login ID already exists.', 'error');
-    return false;
-  }
+  if (username === SUPERVISOR_USER || getWorkerProfile(username)) return showToast('That login ID already exists.', 'error');
   const workforce = ensureDefaultWorkforce();
-  workforce[username] = { username, name, role: 'operator', shift, active: true, temporary: true, stationId: null, pin };
+  workforce[username] = { username, name, role:'operator', shift, active:true, temporary:true, stationId:null, pin };
   saveWorkforce(workforce);
   return true;
 }
@@ -1956,6 +2046,16 @@ function completeBreakRequest(requestId) {
   showToast('Break ended and the cover operator’s previous assignment was restored.', 'success');
 }
 
+function endOperatorBreak() {
+  if (!currentAuth || currentAuth.role !== 'operator') return;
+  const request = getActiveBreakRequest(currentAuth.username);
+  if (!request) {
+    updateBreakRequestButton();
+    return;
+  }
+  completeBreakRequest(request.id);
+}
+
 function toggleWorkerActive(username) {
   if (!isSupervisor()) return;
   const workforce = ensureDefaultWorkforce();
@@ -1988,6 +2088,10 @@ function supervisorOpenStation(stationId) {
 }
 
 function setRowStatus(btn, status) {
+  if (isOperatorOnBreak()) {
+    showToast('End your break before changing an inspection status.', 'warning');
+    return;
+  }
   const row = btn.closest('tr');
   if (!row) return;
 
@@ -2032,6 +2136,10 @@ function setRowStatus(btn, status) {
 }
 
 function handleRemarkInput(input) {
+  if (isOperatorOnBreak()) {
+    showToast('End your break before editing inspection remarks.', 'warning');
+    return;
+  }
   const row = input.closest('tr');
   if (!row) return;
 
