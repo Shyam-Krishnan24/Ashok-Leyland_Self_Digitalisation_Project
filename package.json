@@ -4,8 +4,10 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --port=3000 --host=0.0.0.0",
+    "dev": "node server.cjs",
+    "start": "node server.cjs",
     "build": "vite build",
+    "dev:vite": "vite --port=3000 --host=0.0.0.0",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit"

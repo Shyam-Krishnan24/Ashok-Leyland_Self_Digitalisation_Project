@@ -1,1 +1,143 @@
-{}
+{
+  "AK": {
+    "barcode": "AK",
+    "spec": "H6 BSVI - 4V Engines",
+    "hp_rating": "250 HP",
+    "shift": "I",
+    "date": "2026-09-24T07:47:11.537Z",
+    "current_station": "CB02",
+    "overall_status": "IN_PROGRESS",
+    "sections": {
+      "CB01": {
+        "section_id": "CB01",
+        "operator_token": "operatord-1",
+        "operator_name": "Operator 1 • Day shift",
+        "status": "COMPLETED_PASSED",
+        "submitted_at": "2026-09-24T07:47:11.553Z",
+        "test_cases": [
+          {
+            "item_no": 1,
+            "aspect": "Ensure BSVI block-HCI coolant line / support bracket fixing holes availability visually",
+            "spec": "-",
+            "method": "-",
+            "status": "pass",
+            "remark": ""
+          },
+          {
+            "item_no": 2,
+            "aspect": "Ensure BSVI 280 HP Block - Bracket hole near Mid dipstick availability visually",
+            "spec": "-",
+            "method": "-",
+            "status": "pass",
+            "remark": ""
+          },
+          {
+            "item_no": 3,
+            "aspect": "Log Book writing & Fitment of Dipstick Welch plugs on IP face of block - Location by Bar code scanning",
+            "spec": "Proper position",
+            "method": "Visual / Digital Display",
+            "status": "pass",
+            "remark": ""
+          }
+        ],
+        "general_remarks": ""
+      }
+    },
+    "created_at": "2026-09-24T07:47:11.537Z",
+    "updated_at": "2026-09-24T07:47:11.558Z"
+  },
+  "GJGJFV": {
+    "barcode": "GJGJFV",
+    "spec": "H6 BSVI - 4V Engines",
+    "hp_rating": "250 HP",
+    "shift": "I",
+    "date": "2026-10-05T10:20:26.812Z",
+    "current_station": "CB02",
+    "overall_status": "IN_PROGRESS",
+    "sections": {
+      "CB01": {
+        "section_id": "CB01",
+        "operator_token": "operatord-1",
+        "operator_name": "Operator 1 • Day shift",
+        "status": "COMPLETED_WITH_FAILURES",
+        "submitted_at": "2026-10-05T10:20:26.823Z",
+        "test_cases": [
+          {
+            "item_no": 1,
+            "aspect": "Ensure BSVI block-HCI coolant line / support bracket fixing holes availability visually",
+            "spec": "-",
+            "method": "-",
+            "status": "pass",
+            "remark": ""
+          },
+          {
+            "item_no": 2,
+            "aspect": "Ensure BSVI 280 HP Block - Bracket hole near Mid dipstick availability visually",
+            "spec": "-",
+            "method": "-",
+            "status": "fail",
+            "remark": "nut"
+          },
+          {
+            "item_no": 3,
+            "aspect": "Log Book writing & Fitment of Dipstick Welch plugs on IP face of block - Location by Bar code scanning",
+            "spec": "Proper position",
+            "method": "Visual / Digital Display",
+            "status": "pass",
+            "remark": ""
+          }
+        ],
+        "general_remarks": ""
+      }
+    },
+    "created_at": "2026-10-05T10:20:26.812Z",
+    "updated_at": "2026-10-05T10:20:26.825Z"
+  },
+  "SK1": {
+    "barcode": "SK1",
+    "spec": "H6 BSVI - 4V Engines",
+    "hp_rating": "250 HP",
+    "shift": "I",
+    "date": "2026-12-20T11:17:42.236Z",
+    "current_station": "CB02",
+    "overall_status": "IN_PROGRESS",
+    "sections": {
+      "CB01": {
+        "section_id": "CB01",
+        "operator_token": "operatord-1",
+        "operator_name": "Operator 1 • Day shift",
+        "status": "COMPLETED_WITH_FAILURES",
+        "submitted_at": "2026-12-20T11:17:42.263Z",
+        "test_cases": [
+          {
+            "item_no": 1,
+            "aspect": "Ensure BSVI block-HCI coolant line / support bracket fixing holes availability visually",
+            "spec": "-",
+            "method": "-",
+            "status": "pass",
+            "remark": ""
+          },
+          {
+            "item_no": 2,
+            "aspect": "Ensure BSVI 280 HP Block - Bracket hole near Mid dipstick availability visually",
+            "spec": "-",
+            "method": "-",
+            "status": "pass",
+            "remark": ""
+          },
+          {
+            "item_no": 3,
+            "aspect": "Log Book writing & Fitment of Dipstick Welch plugs on IP face of block - Location by Bar code scanning",
+            "spec": "Proper position",
+            "method": "Visual / Digital Display",
+            "status": "fail",
+            "remark": "Boult"
+          }
+        ],
+        "general_remarks": ""
+      }
+    },
+    "created_at": "2026-12-20T11:17:42.236Z",
+    "updated_at": "2026-12-20T11:17:42.265Z"
+  }
+}

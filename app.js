@@ -19,8 +19,6 @@ const SUPERVISOR_USER = 'supervisor';
 const DEFAULT_PIN = '1234';
 const WORKFORCE_KEY = 'al_workforce_db_v2';
 const ASSIGNMENTS_KEY = 'al_daily_assignments_v2';
-const BREAK_REQUESTS_KEY = 'al_break_requests_v1';
-const BREAK_DURATIONS = [5, 10, 15, 20, 30, 60, 120];
 
 function getWorkforce() {
   try {
@@ -120,12 +118,6 @@ function getOpenBreakRequest(username) {
   return getBreakRequests().find(request =>
     request.username === String(username || '').toLowerCase() &&
     (request.status === 'pending' || request.status === 'approved')
-  ) || null;
-}
-
-function getActiveBreakRequest(username) {
-  return getBreakRequests().find(request =>
-    request.username === String(username || '').toLowerCase() && request.status === 'approved'
   ) || null;
 }
 
@@ -284,10 +276,6 @@ document.addEventListener('DOMContentLoaded', () => {
     if (event.key === BREAK_REQUESTS_KEY) {
       if (isSupervisor()) renderSupervisorDashboard();
       updateBreakRequestButton();
-      if (currentAuth && currentAuth.role === 'operator') {
-        if (document.getElementById('view-station')?.classList.contains('active')) renderTestSectionWorkspace();
-        if (document.getElementById('view-fullcard')?.classList.contains('active')) renderMasterCardView();
-      }
     }
     if (event.key === ASSIGNMENTS_KEY) {
       if (isSupervisor()) {
@@ -387,6 +375,7 @@ function handleLogin(e) {
     currentEngine = null;
     currentInspectionResult = '';
     updateTopbarDisplay();
+    showToast('✅ Inspector access granted', 'success');
     switchView('station');
     return;
   }
@@ -397,6 +386,7 @@ function handleLogin(e) {
     currentAuth = { username: SUPERVISOR_USER, role: 'supervisor', displayName: 'Supervisor • Overall Access', shift: 'All Shifts', operatorIndex: null, stationId: null, stationObj: null };
     localStorage.setItem('al_auth_user', JSON.stringify(currentAuth));
     updateTopbarDisplay();
+    showToast('✅ Supervisor access granted', 'success');
     switchView('supervisor');
     return;
   }
@@ -413,15 +403,15 @@ function handleLogin(e) {
   if (dayMatch || afternoonMatch || nightMatch) operatorIndex = parseInt((dayMatch || afternoonMatch || nightMatch)[1], 10);
   const fallbackStation = STATIONS_LIST[operatorIndex - 1] || STATIONS_LIST[0];
   const effectiveStation = getEffectiveStationForUser(username, profile.stationId || fallbackStation.id);
-  operatorIndex = STATIONS_LIST.findIndex(station => station.id === effectiveStation.id) + 1;
-  const shiftText = profile.shift === 'Afternoon' ? 'Afternoon' : profile.shift === 'Night' ? 'Night' : 'Day';
+  const shiftText = profile.shift === 'Afternoon' ? 'Afternoon shift' : profile.shift === 'Night' ? 'Night shift' : 'Day shift';
 
   currentAuth = {
     username, operatorIndex, shift: shiftText, role: profile.role || 'operator', temporary: !!profile.temporary,
-    stationId: effectiveStation.id, stationObj: effectiveStation, displayName: profile.name || 'Operator'
+    stationId: effectiveStation.id, stationObj: effectiveStation, displayName: `${profile.name || 'Operator'} • ${shiftText}${profile.temporary ? ' • Temporary' : ''}`
   };
   localStorage.setItem('al_auth_user', JSON.stringify(currentAuth));
   updateTopbarDisplay();
+  showToast(`✅ Welcome, ${currentAuth.displayName}`, 'success');
   switchView('station');
 }
 
@@ -460,8 +450,7 @@ function checkAuthSession() {
         const fallback = currentAuth.stationId || (STATIONS_LIST[(currentAuth.operatorIndex || 1) - 1] || STATIONS_LIST[0]).id;
         currentAuth.stationObj = getEffectiveStationForUser(currentAuth.username, fallback);
         currentAuth.stationId = currentAuth.stationObj.id;
-        currentAuth.operatorIndex = STATIONS_LIST.findIndex(station => station.id === currentAuth.stationId) + 1;
-        if (profile) currentAuth.displayName = profile.name || 'Operator';
+        if (profile) currentAuth.displayName = `${profile.name || 'Operator'} • ${profile.shift || currentAuth.shift}${profile.temporary ? ' • Temporary' : ''}`;
         updateTopbarDisplay();
         switchView('station');
         return;
@@ -483,6 +472,7 @@ function handleLogout() {
   selectedEngineBarcode = null;
   updateTopbarDisplay();
   switchView('login');
+  showToast('Logged out successfully', 'info');
 }
 
 /**
@@ -522,26 +512,21 @@ function updateBreakRequestButton() {
   if (!isOperator) return;
 
   const request = getOpenBreakRequest(currentAuth.username);
+  button.disabled = !!request;
   if (!request) {
-    button.disabled = false;
     button.textContent = '☕ Request Break';
-    button.onclick = openBreakRequestDialog;
     status.textContent = '';
     status.className = 'break-request-status';
   } else if (request.status === 'pending') {
-    button.disabled = true;
     button.textContent = 'Break Requested';
-    button.onclick = null;
     status.textContent = `${request.durationLabel} requested • Waiting for supervisor`;
     status.className = 'break-request-status pending';
   } else {
     const elapsed = Date.parse(request.endsAt) <= Date.now();
-    button.disabled = false;
-    button.textContent = 'End Break';
-    button.onclick = endOperatorBreak;
+    button.textContent = elapsed ? 'Break Awaiting Closure' : 'On Break';
     status.textContent = elapsed
-      ? 'Break duration elapsed • End it to resume work'
-      : `On break • Ends ${new Date(request.endsAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+      ? 'Break time elapsed • Waiting for supervisor'
+      : `Break approved • Ends ${new Date(request.endsAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
     status.className = 'break-request-status approved';
   }
 }
@@ -638,7 +623,6 @@ window.handleLogout = handleLogout;
 window.switchView = switchView;
 window.openBreakRequestDialog = openBreakRequestDialog;
 window.submitBreakRequest = submitBreakRequest;
-window.endOperatorBreak = endOperatorBreak;
 window.assignBreakCover = assignBreakCover;
 window.createAndAssignTemporaryCover = createAndAssignTemporaryCover;
 window.declineBreakRequest = declineBreakRequest;
@@ -1561,6 +1545,8 @@ async function submitActiveStation(sectionId) {
     }
   }
 
+  showToast(`Submitting Station ${sectionId} for Engine ${barcode}...`, 'info');
+
   const payload = {
     operator_token: currentAuth.username,
     operator_name: currentAuth.displayName,
@@ -1615,9 +1601,11 @@ async function submitActiveStation(sectionId) {
 
   localStorage.setItem('al_engines_db', JSON.stringify(localDB));
 
+  showToast(`✅ Engine ${barcode} successfully submitted for Station ${sectionId}!`, 'success');
+
   const completedSectionsCount = Object.keys(localDB[barcode].sections).length;
   if (completedSectionsCount === TOTAL_STATIONS_COUNT) {
-    // no success toast for completion notification
+    showToast(`🎉 All ${TOTAL_STATIONS_COUNT} Test Sections Completed for Engine ${barcode}!`, 'success');
   }
 
   // WORKFLOW HANDLING
@@ -1855,8 +1843,6 @@ function renderSupervisorDashboard() {
   const workers = Object.values(workforce).filter(w => w && w.active !== false);
   const assignments = getTodayAssignments();
   const engines = getAllRegisteredEngines();
-  const breakRequests = getBreakRequests().filter(request => request.status !== 'completed' && request.status !== 'declined');
-  const pendingBreakCount = breakRequests.filter(request => request.status === 'pending').length;
   const assignedCount = workers.filter(w => assignments[w.username]).length;
   const tempCount = workers.filter(w => w.temporary).length;
 
@@ -1874,43 +1860,6 @@ function renderSupervisorDashboard() {
     </tr>`;
   }).join('');
 
-  const breakRequestCards = breakRequests.map(request => {
-    const isPending = request.status === 'pending';
-    const isElapsed = !isPending && Date.parse(request.endsAt) <= Date.now();
-    const coverWorker = request.coverUsername ? workforce[request.coverUsername] : null;
-    return `<article class="break-request-card ${isPending ? 'is-pending' : 'is-approved'}">
-      <div class="break-request-card-heading">
-        <div><strong>${escapeHtml(request.operatorName || request.username)}</strong><span class="worker-id">${escapeHtml(request.username)} • ${escapeHtml(request.shift || 'Shift not set')}</span></div>
-        <span class="break-state ${isPending ? 'pending' : 'approved'}">${isPending ? 'Pending' : isElapsed ? 'Break time elapsed' : 'On break'}</span>
-      </div>
-      <p>Requested ${escapeHtml(request.durationLabel)} at ${new Date(request.requestedAt).toLocaleString()} • Cover station: <strong>${escapeHtml(request.stationId)} — ${escapeHtml(request.stationName)}</strong></p>
-      ${isPending ? `<div class="break-cover-controls">
-        <label for="break-cover-${escapeAttr(request.id)}">Assign an active operator</label>
-        <div class="break-cover-row">
-          <select id="break-cover-${escapeAttr(request.id)}" class="supervisor-input">
-            <option value="">Choose a replacement</option>
-            ${workers.filter(worker => worker.username !== request.username).map(worker => `<option value="${escapeAttr(worker.username)}">${escapeHtml(worker.name || worker.username)} (${escapeHtml(worker.username)})${worker.temporary ? ' • Temporary' : ''}</option>`).join('')}
-          </select>
-          <button class="supervisor-action-btn primary" onclick="assignBreakCover('${escapeAttr(request.id)}')">Assign &amp; Approve</button>
-          <button class="supervisor-action-btn danger" onclick="declineBreakRequest('${escapeAttr(request.id)}')">Decline</button>
-        </div>
-        <details class="break-temp-cover">
-          <summary>Create a temporary person and assign as cover</summary>
-          <div class="break-temp-cover-fields">
-            <input id="break-temp-name-${escapeAttr(request.id)}" class="supervisor-input" placeholder="Full name" aria-label="Temporary cover full name">
-            <input id="break-temp-id-${escapeAttr(request.id)}" class="supervisor-input" placeholder="Login ID, e.g. temp-001" aria-label="Temporary cover login ID">
-            <input id="break-temp-pin-${escapeAttr(request.id)}" class="supervisor-input" placeholder="PIN (default 1234)" aria-label="Temporary cover PIN">
-            <button class="supervisor-action-btn secondary" onclick="createAndAssignTemporaryCover('${escapeAttr(request.id)}')">Create &amp; Assign</button>
-          </div>
-        </details>
-      </div>` : `<div class="break-approved-info">
-        <span>Assigned cover: <strong>${escapeHtml(coverWorker ? `${coverWorker.name} (${coverWorker.username})` : request.coverUsername || 'Unavailable')}</strong></span>
-        <span>Break ends: <strong>${new Date(request.endsAt).toLocaleString()}</strong></span>
-        <button class="supervisor-action-btn ghost" onclick="completeBreakRequest('${escapeAttr(request.id)}')">End Break &amp; Restore Assignment</button>
-      </div>`}
-    </article>`;
-  }).join('');
-
   container.innerHTML = `
     <div class="supervisor-header">
       <div><span class="supervisor-eyebrow">WORKFORCE CONTROL CENTER</span><h1>Supervisor Dashboard</h1><p>Overall access • Daily workforce planning • Temporary personnel • Station flexibility</p></div>
@@ -1920,13 +1869,8 @@ function renderSupervisorDashboard() {
       <div class="supervisor-kpi"><span>Active Workers</span><strong>${workers.length}</strong><small>Currently active</small></div>
       <div class="supervisor-kpi"><span>Assigned Today</span><strong>${assignedCount} / ${workers.length}</strong><small>Workers assigned</small></div>
       <div class="supervisor-kpi"><span>Temporary Persons</span><strong>${tempCount}</strong><small>Active temporary</small></div>
-      <div class="supervisor-kpi"><span>Pending Break Requests</span><strong>${pendingBreakCount}</strong><small>Awaiting cover assignment</small></div>
       <div class="supervisor-kpi"><span>Engine Records</span><strong>${engines.length}</strong><small>Recorded engines</small></div>
     </div>
-    <section class="supervisor-panel break-requests-panel">
-      <div class="panel-heading"><div><h2>Operator Break Requests</h2><p>Assign a replacement operator or create a temporary person. The requested break starts when a cover is assigned.</p></div></div>
-      <div class="break-request-list">${breakRequestCards || '<div class="empty-state">No pending or active break requests.</div>'}</div>
-    </section>
     <div class="supervisor-grid">
       <section class="supervisor-panel daily-assignment-panel">
         <div class="panel-heading"><div><h2>Daily Worker Assignment</h2><p>Assign every worker to any station for today. Reassignment is immediate and does not change the original station sequence.</p></div><button class="supervisor-action-btn secondary" onclick="switchView('fullcard')">Open Master Cards</button></div>
@@ -1983,18 +1927,9 @@ function addTemporaryWorker(e) {
   const pin = document.getElementById('temp-pin')?.value.trim() || DEFAULT_PIN;
   const shift = document.getElementById('temp-shift')?.value || 'Day';
   if (!name || !username) return showToast('Enter the temporary person name and login ID.', 'warning');
-  if (!createTemporaryWorkerProfile(name, username, pin, shift)) return;
-  showToast(`✅ Temporary person ${name} added`, 'success');
-  renderSupervisorDashboard();
-}
-
-function createTemporaryWorkerProfile(name, username, pin, shift) {
-  if (username === SUPERVISOR_USER || getWorkerProfile(username)) {
-    showToast('That login ID already exists.', 'error');
-    return false;
-  }
+  if (username === SUPERVISOR_USER || getWorkerProfile(username)) return showToast('That login ID already exists.', 'error');
   const workforce = ensureDefaultWorkforce();
-  workforce[username] = { username, name, role: 'operator', shift, active: true, temporary: true, stationId: null, pin };
+  workforce[username] = { username, name, role:'operator', shift, active:true, temporary:true, stationId:null, pin };
   saveWorkforce(workforce);
   return true;
 }
@@ -2079,14 +2014,10 @@ function declineBreakRequest(requestId) {
 }
 
 function completeBreakRequest(requestId) {
-  if (!isSupervisor() && (!currentAuth || currentAuth.role !== 'operator')) return;
+  if (!isSupervisor()) return;
   const requests = getBreakRequests();
   const request = requests.find(item => item.id === requestId);
   if (!request || request.status !== 'approved') return;
-  if (!isSupervisor() && request.username !== currentAuth.username) {
-    showToast('You can only end your own break.', 'error');
-    return;
-  }
   const assignments = getTodayAssignments();
   const coverAssignment = assignments[request.coverUsername];
   if (coverAssignment && coverAssignment.breakRequestId === request.id) {
@@ -2098,12 +2029,10 @@ function completeBreakRequest(requestId) {
   }
   request.status = 'completed';
   request.completedAt = new Date().toISOString();
-  request.completedBy = currentAuth.username;
+  request.completedBy = SUPERVISOR_USER;
   saveBreakRequests(requests);
+  renderSupervisorDashboard();
   updateBreakRequestButton();
-  if (isSupervisor()) renderSupervisorDashboard();
-  if (document.getElementById('view-station')?.classList.contains('active')) renderTestSectionWorkspace();
-  if (document.getElementById('view-fullcard')?.classList.contains('active')) renderMasterCardView();
   showToast('Break ended and the cover operator’s previous assignment was restored.', 'success');
 }
 
